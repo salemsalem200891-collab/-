@@ -1,4 +1,3 @@
-
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Message } from '../types';
 import { ChatBubble } from './ChatBubble';
@@ -6,9 +5,11 @@ import { MicIcon } from './icons/MicIcon';
 import { SendIcon } from './icons/SendIcon';
 import { BotIcon } from './icons/BotIcon';
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
-import { createChatSession, generateTTS, createLiveSession } from '../services/geminiService';
-import { decode, decodeAudioData, blobToBase64 } from '../utils/audioUtils';
-import type { Chat, LiveSession } from '@google/genai';
+// Fix: Import LiveSession type from geminiService
+import { createChatSession, generateTTS, createLiveSession, type LiveSession } from '../services/geminiService';
+import { decode, decodeAudioData, blobToBase64, encode } from '../utils/audioUtils';
+// Fix: Removed LiveSession from this import as it's not exported from the module.
+import type { Chat } from '@google/genai';
 import { StopIcon } from './icons/StopIcon';
 import { VideoIcon } from './icons/VideoIcon';
 import { EndCallIcon } from './icons/EndCallIcon';
@@ -234,9 +235,19 @@ export const AssistantWidget: React.FC<AssistantWidgetProps> = ({ closeWidget })
                     const source = inputAudioContextRef.current!.createMediaStreamSource(stream);
                     const scriptProcessor = inputAudioContextRef.current!.createScriptProcessor(4096, 1, 1);
                     scriptProcessor.onaudioprocess = (audioProcessingEvent) => {
-                        const inputData = audioProcessingEvent.inputBuffer.getChannelData(0);
+                        const inputData = audioProcessingEvent.inputBuffer.getChannelData(0); // Float32Array
+                        
+                        // Convert Float32Array to Int16Array and then to base64
+                        const l = inputData.length;
+                        const int16 = new Int16Array(l);
+                        for (let i = 0; i < l; i++) {
+                            // Clamp the values to the Int16 range
+                            int16[i] = Math.max(-32768, Math.min(32767, inputData[i] * 32768.0));
+                        }
+                        const base64Data = encode(new Uint8Array(int16.buffer));
+
                         liveSessionPromiseRef.current?.then((session) => {
-                            session.sendRealtimeInput({ media: { data: btoa(String.fromCharCode(...new Uint8Array(new Int16Array(inputData.map(n => n * 32767)).buffer))), mimeType: 'audio/pcm;rate=16000' } });
+                            session.sendRealtimeInput({ media: { data: base64Data, mimeType: 'audio/pcm;rate=16000' } });
                         });
                     };
                     source.connect(scriptProcessor);
